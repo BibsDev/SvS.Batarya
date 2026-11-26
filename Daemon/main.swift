@@ -126,14 +126,20 @@ enum NativeLimit {
         notify_post(changed)
     }
 
+    private static var generation = 0
+
     /// nil = sınırı kaldır.
     static func set(_ limit: Int?) {
+        generation += 1
         if let limit {
             write(enabled: true, value: limit)
         } else {
             // Yalnızca "kapalı" yazmak etkin sınırı kaldırmıyor: önce %100 (sınırsız) uygula, sonra kapat.
             write(enabled: true, value: 100)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { write(enabled: false, value: 100) }
+            let g = generation
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if g == generation { write(enabled: false, value: 100) }   // arada yeni sınır yazıldıysa dokunma
+            }
         }
     }
 }
@@ -142,10 +148,30 @@ var nativeLimitApplied: Int?? = .none     // son uyguladığımız değer (.none
 var nativeLimitLastCheck = Date.distantPast
 var nativeLimitNow: Int? = nil
 
-/// Etkinken yerel sınır = üst limit (uykuda bile %limit üstüne şarj olmaz); pasifken kaldırılır.
+/// Kablo modunda pilin bekletildiği seviye: pil indikçe aşağı iner, hiç yukarı çıkmaz
+/// (bu yüzden pil, yeniden şarj sınırına inene kadar şarj olmaz).
+var cableHold: Int? = nil
+/// Bekletme seviyesinin üstüne çıkış sayısı (macOS sınırı uygulamıyor mu?).
+var holdOvershootLogged = false
+
+/// macOS'un şarj sınırı ne olmalı?
+///  • Pasif: yok.  • Pil modu: üst limit (uykuda bile limitin üstüne şarj olmaz).
+///  • Kablo modu: inerken/şarj ederken üst limit, beklerken pilin o anki seviyesi (şarj olmaz).
+func desiredNativeLimit() -> Int? {
+    guard config.enabled else { return nil }
+    if config.source == .cable, mode == .sailing, let h = cableHold { return h }
+    return config.upper
+}
+
 /// macOS kalibrasyon vb. için sınırı değiştirirse dakikada bir kontrolde yeniden uygulanır.
 func syncNativeLimit(force: Bool = false) {
-    let want: Int? = config.enabled ? config.upper : nil
+    // Şarj aleti kesikken macOS kendini prizden çıkmış sayıp sınırı siler ve yenisini tutmaz;
+    // o sırada uğraşma, şarj aleti açılınca baştan uygula.
+    if config.enabled, Adapter.isDisabled() == true {
+        nativeLimitApplied = .none
+        return
+    }
+    let want = desiredNativeLimit()
     let now = Date()
     let changedWant = nativeLimitApplied.map { $0 != want } ?? true
     guard force || changedWant || now.timeIntervalSince(nativeLimitLastCheck) >= 60 else { return }
@@ -420,21 +446,39 @@ func evaluate(reason: String) {
     if !config.enabled {
         mode = .off
     } else if config.source == .cable {
-        // Kablo: limitin üstündeyse bir kez limite kadar pilden çalış, sonra prizde bekle.
-        // (2 puan pay: yerel sınır pili tam limitte tutarken gidip gelmesin.)
+        // Kablo modu:
+        //  • limitin üstünde: bir kez limite kadar pilden çalış (draining)
+        //  • yeniden şarj sınırına indiyse: üst limite kadar şarj et (charging)
+        //  • arada: kablodan çalış, pili olduğu seviyede beklet, şarj etme (sailing)
+        // (üstte 2 puan pay: macOS sınırı pili tam limitte tutarken gidip gelmesin.)
         if pct >= config.upper + 2 || (mode == .draining && pct > config.upper) {
             mode = .draining
+        } else if pct <= config.lower || pct <= safetyFloor {
+            mode = .charging
+        } else if mode == .charging && pct < config.upper {
+            mode = .charging                      // şarj sürüyor: üst limite kadar
         } else {
+            if mode != .sailing { cableHold = nil; holdOvershootLogged = false }
             mode = .sailing
         }
+        if mode == .sailing {
+            let level = min(pct, config.upper)
+            if let h = cableHold, pct >= h + 2, !holdOvershootLogged {
+                holdOvershootLogged = true
+                log("Uyarı: pil bekletme seviyesinin (%\(h)) üstüne çıktı (%\(pct)); macOS bu seviyedeki sınırı uygulamıyor olabilir")
+            }
+            cableHold = min(cableHold ?? level, level)
+        } else {
+            cableHold = nil
+        }
     } else if pct >= config.upper {
+        cableHold = nil
         mode = .holding
     } else if pct <= config.lower || pct <= safetyFloor {
         mode = .charging
     } else if mode == .off {
         mode = .charging      // yeni aktif edildi, aradaki bir seviyede: üst limite kadar şarj et
     }                          // aksi halde mevcut mod korunur (histerezis)
-    syncNativeLimit()
 
     if old != mode { log("[\(reason)] %\(pct): \(old.rawValue) -> \(mode.rawValue) (limit \(config.lower)-\(config.upper), aktif=\(config.enabled))") }
 
@@ -447,7 +491,7 @@ func evaluate(reason: String) {
     let wantNoSleep: Bool = {
         guard config.enabled, plugged else { return false }
         switch mode {
-        case .charging: return true
+        case .charging: return config.source == .battery   // kablo modunda sınırı macOS uykuda da uygular
         case .holding, .draining: return config.keepAwakeLidClosed && (external ?? true)
         case .off, .sailing: return false
         }
@@ -481,6 +525,14 @@ func evaluate(reason: String) {
         error = "SMC okunamadı"
     }
 
+    // macOS şarj sınırı (şarj aleti açıkken uygulanabilir). Şarj aleti yeni açıldıysa macOS'un
+    // prizi görmesi biraz sürer: birkaç saniye sonra bir kez daha dene.
+    let wasApplied = nativeLimitApplied
+    syncNativeLimit()
+    if wasApplied == nil, nativeLimitApplied != nil {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { syncNativeLimit(force: true) }
+    }
+
     // 3) Uyku serbest kalacaksa: şarj aleti açıldıktan sonra macOS prizi görene kadar bekle.
     if !wantNoSleep && sleepDisabledByUs {
         let now = Date()
@@ -510,7 +562,7 @@ func evaluate(reason: String) {
                              pluggedIn: plugged,
                              sleepDisabledByUs: sleepDisabledByUs,
                              adapterWatts: adapterWatts, systemWatts: systemWatts,
-                             power: Power.read(), nativeLimit: nativeLimitNow,
+                             power: Power.read(), nativeLimit: nativeLimitNow, holdLevel: cableHold,
                              config: config, error: error, updated: Date())
     if let data = try? JSONEncoder.cl.encode(state) {
         try? data.write(to: URL(fileURLWithPath: CL.statePath), options: .atomic)

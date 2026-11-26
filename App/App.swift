@@ -153,27 +153,20 @@ struct PanelView: View {
                 .pickerStyle(.segmented).labelsHidden()
                 Text(model.config.source == .battery
                      ? "Mac pilden çalışır; pil %\(model.config.lower)'ye inince %\(model.config.upper)'e şarj edilir."
-                     : "Mac kablodan çalışır, pil %\(model.config.upper)'de bekler. Pil daha doluysa önce bu seviyeye iner. Kablo yetmezse pil takviye eder.")
+                     : "Mac kablodan çalışır; pil şarj edilmeden olduğu seviyede bekler. %\(model.config.lower)'ye inince %\(model.config.upper)'e şarj edilir. Pil %\(model.config.upper)'in üstündeyse önce oraya iner. Kablo yetmezse pil takviye eder.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .disabled(!model.config.enabled)
 
             VStack(alignment: .leading, spacing: 10) {
-                if model.config.source == .battery {
-                    limitRow(title: "Şarjı durdur", value: model.config.upper,
-                             range: (model.config.lower + CL.minGap)...CL.upperRange.upperBound) { v in
-                        model.update { $0.upper = v }
-                    }
-                    limitRow(title: "Yeniden şarj et", value: model.config.lower,
-                             range: CL.lowerRange.lowerBound...(model.config.upper - CL.minGap)) { v in
-                        model.update { $0.lower = v }
-                    }
-                } else {
-                    limitRow(title: "Pili bu seviyede tut", value: model.config.upper,
-                             range: (model.config.lower + CL.minGap)...CL.upperRange.upperBound) { v in
-                        model.update { $0.upper = v }
-                    }
+                limitRow(title: "Şarjı durdur", value: model.config.upper,
+                         range: (model.config.lower + CL.minGap)...CL.upperRange.upperBound) { v in
+                    model.update { $0.upper = v }
+                }
+                limitRow(title: "Yeniden şarj et", value: model.config.lower,
+                         range: CL.lowerRange.lowerBound...(model.config.upper - CL.minGap)) { v in
+                    model.update { $0.lower = v }
                 }
             }
             .disabled(!model.config.enabled)
@@ -295,9 +288,10 @@ struct PanelView: View {
         case .draining:
             return "Pil %\(s.config.upper)'e inene kadar pilden çalışılıyor; sonra kablodan çalışacak. \(plug)."
         case .sailing:
+            let hold = s.holdLevel ?? s.percent
             return s.pluggedIn
-                ? "Kablodan çalışıyor; pil %\(s.config.upper)'de bekletiliyor."
-                : "Şarj aleti takılı değil; pilden çalışıyor. Takılınca pil %\(s.config.upper)'de bekletilir."
+                ? "Kablodan çalışıyor; pil %\(hold)'de bekletiliyor, şarj edilmiyor. %\(s.config.lower)'ye inince %\(s.config.upper)'e şarj edilecek."
+                : "Şarj aleti takılı değil; pilden çalışıyor. %\(s.config.lower)'ye inince (takılıysa) %\(s.config.upper)'e şarj edilecek."
         }
     }
 

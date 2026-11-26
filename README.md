@@ -10,8 +10,8 @@ Menü çubuğundaki simgeden açılan panelden açılıp kapatılır; iki çalı
 
 | | **Pil** | **Kablo** (deneysel) |
 |---|---|---|
-| Takılıyken güç | Üst limitte şarj aleti kesilir, Mac pilden çalışır | Mac kablodan çalışır, pil limitte bekler |
-| Döngü | Pil alt limite (ör. %20) inince üst limite (ör. %80) kadar şarj edilir | Pil limitin üstündeyse bir kez limite iner, sonra orada tutulur |
+| Takılıyken güç | Üst limitte şarj aleti kesilir, Mac pilden çalışır | Mac kablodan çalışır, pil olduğu seviyede bekler (şarj edilmez) |
+| Döngü | Pil alt limite (ör. %20) inince üst limite (ör. %80) kadar şarj edilir | Pil üst limitin üstündeyse bir kez oraya iner; alt limite inince üst limite kadar şarj edilir |
 | Kablo yetmezse | — | Pil kendiliğinden takviye eder |
 
 Ayrıca:
@@ -25,7 +25,7 @@ Ayrıca:
 
 - **`svsbataryad`** — root olarak çalışan LaunchDaemon. Pil durumunu izler ve:
   - SMC `CHIE` anahtarıyla şarj aletini keser/açar (`0x08` = kesik). macOS 27'de şarjı durdurup prizde tutan eski anahtarlar (`CHTE`, `CH0B`, `CH0C`) kilitlidir; `CHIE` kilitli değildir.
-  - macOS'un kendi şarj sınırını (Sistem Ayarları › Pil › Şarj sınırı) üst limite eşitler; böylece Mac uykudayken bile limitin üstüne şarj olmaz. Kablo modu bu sınırla çalışır.
+  - macOS'un kendi şarj sınırını (Sistem Ayarları › Pil › Şarj sınırı) ayarlar: normalde üst limit (uykuda bile limitin üstüne şarj olmaz), Kablo modunda beklerken pilin o anki seviyesi (şarj olmaz). macOS bu sınırı yalnızca şarj aleti açıkken tutar.
   - Gerekirse `pmset disablesleep` ve ekran uykusu engeli uygular.
 - **`SvS.Batarya.app`** — SwiftUI menü çubuğu uygulaması. Ayarları `/Library/Application Support/SvS.Batarya/config.json`'a yazar; servisle Darwin bildirimleriyle haberleşir.
 - **`smcctl`** — SMC anahtarı okuma/yazma için küçük komut satırı aracı (`smcctl CHIE`, `sudo smcctl CHIE 00`).

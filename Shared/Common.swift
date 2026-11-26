@@ -95,6 +95,8 @@ struct LimiterState: Codable {
     var power: PowerReadings?
     /// macOS'un kendi şarj sınırı (pmset -g battlimit); yoksa nil.
     var nativeLimit: Int?
+    /// Kablo modunda pilin bekletildiği seviye.
+    var holdLevel: Int?
     var config: LimiterConfig
     var error: String?
     var updated: Date
