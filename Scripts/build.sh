@@ -13,7 +13,7 @@ APP=build/SvS.Batarya.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
 cp Resources/Info.plist "$APP/Contents/"
 mkdir -p "$APP/Contents/Resources" && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
-swiftc $SW -parse-as-library Shared/Common.swift App/App.swift -o "$APP/Contents/MacOS/SvS.Batarya"
+swiftc $SW -parse-as-library Shared/Common.swift App/App.swift App/Updater.swift -o "$APP/Contents/MacOS/SvS.Batarya"
 codesign --force -s - "$APP" >/dev/null
 codesign --force -s - build/svsbataryad build/smcctl >/dev/null
 echo "Derleme tamam: build/"

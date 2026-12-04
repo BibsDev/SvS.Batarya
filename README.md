@@ -30,6 +30,10 @@ Ayrıca:
 - **`SvS.Batarya.app`** — SwiftUI menü çubuğu uygulaması. Ayarları `/Library/Application Support/SvS.Batarya/config.json`'a yazar; servisle Darwin bildirimleriyle haberleşir.
 - **`smcctl`** — SMC anahtarı okuma/yazma için küçük komut satırı aracı (`smcctl CHIE`, `sudo smcctl CHIE 00`).
 
+## Güncellemeler
+
+Uygulama açılışta ve 6 saatte bir bu depodaki `Resources/Info.plist` sürümüne bakar. Daha yeni bir sürüm varsa bir uyarı penceresi açılır ve panelin üstünde *Yeni sürüm … var — Güncelle* şeridi görünür. **Güncelle** kaynak kodu indirir, bu Mac'te derler ve kurulum betiğini çalıştırır (macOS yönetici parolasını sorar). Panelin altındaki ↻ düğmesiyle elle de denetlenebilir.
+
 ## Gereksinimler
 
 - Apple Silicon MacBook, macOS 13 veya üstü (macOS 27'de denendi)

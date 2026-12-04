@@ -15,6 +15,13 @@ struct SvSBataryaApp: App {
     }
 }
 
+// MARK: - Güncelleme
+
+extension Updater {
+    /// GitHub'daki Resources/Info.plist sürümüyle karşılaştırılır; kurulum sudo ister.
+    static let batarya = Updater(.init(repo: "BibsDev/SvS.Batarya", plistPath: "Resources/Info.plist", needsAdmin: true))
+}
+
 // MARK: - Model
 
 @MainActor
@@ -37,6 +44,10 @@ final class LimiterModel: ObservableObject {
         }
         watchDisplaySleep()
         watchExternalDisplay()
+        // Açılışta ve 6 saatte bir GitHub'dan sürüm kontrolü; yeni sürüm ilk görülünce uyarı penceresi.
+        Updater.batarya.startPeriodicChecks { _ in
+            UpdatePrompt.show(appName: "SvS.Batarya", updater: .batarya)
+        }
     }
 
     // Ekran uyku durumunu servise bildirir: kapak kapalıyken ekran uyuduysa,
@@ -128,6 +139,7 @@ final class LimiterModel: ObservableObject {
 
 struct PanelView: View {
     @EnvironmentObject var model: LimiterModel
+    @ObservedObject var updater = Updater.batarya
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -139,6 +151,10 @@ struct PanelView: View {
                 Toggle("", isOn: Binding(get: { model.config.enabled },
                                          set: { v in model.update { $0.enabled = v } }))
                     .toggleStyle(.switch).labelsHidden()
+            }
+
+            if updater.updateAvailable, let v = updater.latest {
+                updateBanner(v)
             }
 
             statusBox
@@ -189,12 +205,42 @@ struct PanelView: View {
 
             Divider()
             HStack {
+                Text("Sürüm \(updater.current)").font(.caption).foregroundStyle(.secondary)
+                Button {
+                    Task { await updater.check() }
+                } label: {
+                    if updater.checking { ProgressView().controlSize(.mini) }
+                    else { Image(systemName: "arrow.triangle.2.circlepath") }
+                }
+                .buttonStyle(.borderless)
+                .help("Güncellemeleri denetle")
+                if !updater.updateAvailable, updater.latest != nil, !updater.checking {
+                    Text("güncel").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("Çıkış") { NSApplication.shared.terminate(nil) }
             }
         }
         .padding(16)
         .frame(width: 290)
+    }
+
+    @ViewBuilder private func updateBanner(_ v: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(.blue)
+                Text("Yeni sürüm \(v) var").font(.callout.bold())
+                Spacer()
+                Button(updater.updating ? "Güncelleniyor…" : "Güncelle") { Task { await updater.update() } }
+                    .disabled(updater.updating)
+                    .controlSize(.small)
+            }
+            if let s = updater.status {
+                Text(s).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.blue.opacity(0.12)))
     }
 
     @ViewBuilder private var statusBox: some View {
